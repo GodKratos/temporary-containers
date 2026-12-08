@@ -100,14 +100,34 @@ preferencesTestSet.map(preferences => {
       });
     });
 
-    describe('initialize should sometimes reload already open Tab in Temporary Container', () => {
+    describe('initialize with already open tabs', () => {
       if (!preferences.automaticMode.active || preferences.automaticMode.newTab === 'navigation') {
         return;
       }
 
-      it('one open about:home should reopen in temporary container', async () => {
+      it('one open about:home should reopen in temporary container on navigation', async () => {
+        let homeTab!: Tab;
         const { browser } = await loadBackground({
           preferences,
+          beforeCtor: async (browser): Promise<void> => {
+            homeTab = await browser.tabs._create({ url: 'about:home' });
+          },
+        });
+
+        browser.contextualIdentities.create.should.not.have.been.called;
+        browser.tabs.remove.should.not.have.been.called;
+        browser.browserAction.setBadgeText.should.have.been.calledWith({ text: 'A', tabId: homeTab.id });
+
+        await browser.tabs._update(homeTab.id, { url: 'https://example.com' });
+
+        browser.contextualIdentities.create.should.have.been.calledOnce;
+        browser.tabs.create.should.have.been.calledWithMatch({ url: 'https://example.com' });
+        browser.tabs.remove.should.have.been.calledOnceWith(homeTab.id);
+      });
+
+      it('one open about:home should reopen in temporary container if automatic mode deletes history', async () => {
+        const { browser } = await loadBackground({
+          preferences: { ...preferences, deletesHistory: { automaticMode: 'automatic' } },
           beforeCtor: async (browser): Promise<void> => {
             await browser.tabs._create({ url: 'about:home' });
           },
