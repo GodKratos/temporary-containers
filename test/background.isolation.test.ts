@@ -640,6 +640,40 @@ preferencesTestSet.map(preferences => {
         });
       });
 
+      describe('Navigating from a home or new tab page', () => {
+        const navigateFrom = async (url: string, originUrl?: string): Promise<void> => {
+          bg = await loadBackground({ preferences });
+          bg.tmp.storage.local.preferences.isolation.global.navigation.action = 'always';
+          tab = await bg.browser.tabs._create({ url });
+          bg.browser.tabs.create.resetHistory();
+          bg.browser.tabs.remove.resetHistory();
+
+          const result = await bg.tmp.isolation.maybeIsolate({
+            tab: { ...tab, url, cookieStoreId: 'firefox-default' },
+            request: {
+              requestId: 'home-navigation',
+              tabId: tab.id,
+              url: 'https://example.com',
+              originUrl,
+            } as WebRequestOnBeforeRequestDetails,
+          });
+          expect(result).to.deep.equal({ cancel: true });
+          bg.browser.tabs.create.should.have.been.calledOnce;
+        };
+
+        ['chrome://browser/content/blanktab.html', 'moz-extension://foo/newtab.html'].map(url => {
+          it(`should replace ${url}`, async () => {
+            await navigateFrom(url);
+            bg.browser.tabs.remove.should.have.been.calledOnceWith(tab.id);
+          });
+        });
+
+        it('should keep an extension page when the page itself started the navigation', async () => {
+          await navigateFrom('moz-extension://foo/page.html', 'moz-extension://foo/page.html');
+          bg.browser.tabs.remove.should.not.have.been.called;
+        });
+      });
+
       describe('Mouse click opener fallback', () => {
         const targetUrl = 'https://en.wikipedia.org/wiki/Main_Page';
         const originUrl = 'https://www.wikipedia.org/';

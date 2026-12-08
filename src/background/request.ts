@@ -35,6 +35,9 @@ export class Request {
     [key: string]: boolean;
   } = {};
 
+  // tabs with a main_frame request that is currently being handled
+  public pendingTabs = new Set<number>();
+
   private background: TemporaryContainers;
   private debug: Debug;
   private pref!: PreferencesSchema;
@@ -79,10 +82,13 @@ export class Request {
     this.mouseclick.beforeHandleRequest(request);
 
     let returnVal: OnBeforeRequestResult;
+    this.pendingTabs.add(request.tabId);
     try {
       returnVal = await this.handleRequest(request);
     } catch (error) {
       this.debug('[webRequestOnBeforeRequest] handling request failed', (error as Error).toString());
+    } finally {
+      this.pendingTabs.delete(request.tabId);
     }
 
     this.mouseclick.afterHandleRequest(request);
@@ -128,6 +134,9 @@ export class Request {
       return false;
     }
 
+    // needs to be looked up before anything async, the tab could be replaced by then
+    const reopeningTab = this.background.tabs.reopeningTabs.get(request.tabId);
+
     let tab;
     let openerTab;
     try {
@@ -159,6 +168,19 @@ export class Request {
 
     if (await this.externalAddonHasPrecedence({ request, tab, openerTab })) {
       return false;
+    }
+
+    if (reopeningTab && !macAssignment) {
+      try {
+        const newTab = await reopeningTab;
+        if (newTab) {
+          this.debug('[handleRequest] tab got replaced, loading the request in its replacement', request, newTab);
+          await browser.tabs.update(newTab.id, { url: request.url });
+          return { cancel: true };
+        }
+      } catch (error) {
+        this.debug('[handleRequest] loading the request in the replacement failed, continuing', request, error);
+      }
     }
 
     this.history.maybeAddHistory(tab, request.url);

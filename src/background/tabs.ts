@@ -13,6 +13,8 @@ export class Tabs {
   public creatingInSameContainer = false;
   public containerMap = new Map();
   public containerTabs: Map<CookieStoreId, Set<TabId>> = new Map();
+  // home/new tabs that are currently being replaced, with the tab replacing them
+  public reopeningTabs = new Map<TabId, Promise<Tab | undefined>>();
   private processedHomeTabs = new Set<number>();
 
   private background: TemporaryContainers;
@@ -165,6 +167,11 @@ export class Tabs {
       return;
     }
 
+    if (this.background.request.pendingTabs.has(tab.id)) {
+      this.debug('[maybeReopenInTmpContainer] tab is already navigating, request handling takes care of it', tab);
+      return;
+    }
+
     const deletesHistory = this.pref.deletesHistory.automaticMode === 'automatic';
 
     if (tab.cookieStoreId === `${this.background.containerPrefix}-default`) {
@@ -182,12 +189,18 @@ export class Tabs {
         this.debug('[maybeReopenInTmpContainer] about:home/new tab in firefox-default container, reload in temp container', tab);
         // Mark as processed BEFORE awaiting async reload to avoid race with onUpdated firing
         this.processedHomeTabs.add(tab.id);
-        await this.container.reloadTabInTempContainer({
+        const reopening = this.container.reloadTabInTempContainer({
           tab,
           // Only pass url if it's a http(s) URL; about:* would throw in URL parser
           url: /^https?:/.test(tab.url) ? tab.url : undefined,
           deletesHistory,
         });
+        this.reopeningTabs.set(tab.id, reopening);
+        try {
+          await reopening;
+        } finally {
+          this.reopeningTabs.delete(tab.id);
+        }
         return true;
       }
     }

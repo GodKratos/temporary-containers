@@ -8,6 +8,7 @@ import { BrowserAction } from './browseraction';
 import { PageAction } from './pageaction';
 import { Storage } from './storage';
 import { Utils } from './utils';
+import { EMPTY_TAB_URLS } from '~/shared';
 import { PreferencesSchema, IsolationAction, Tab, MacAssignment, Debug, WebRequestOnBeforeRequestDetails } from '~/types';
 
 export class Isolation {
@@ -142,7 +143,9 @@ export class Isolation {
       }
     }
 
-    if (tab && (reload || tab.url === 'about:home' || tab.url === 'about:newtab' || tab.url === 'about:blank' || this.pref.replaceTabs)) {
+    // extensions can provide the home/new tab page, requests from the address bar have no originUrl
+    const isExtensionHomeTab = tab?.url?.startsWith('moz-extension://') && !request.originUrl;
+    if (tab && (reload || EMPTY_TAB_URLS.includes(tab.url) || isExtensionHomeTab || this.pref.replaceTabs)) {
       await this.container.reloadTabInTempContainer(params);
     } else {
       await this.container.createTabInTempContainer(params);
