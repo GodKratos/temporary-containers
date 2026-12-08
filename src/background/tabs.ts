@@ -14,6 +14,8 @@ export class Tabs {
   public containerMap = new Map();
   public containerTabs: Map<CookieStoreId, Set<TabId>> = new Map();
   private processedHomeTabs = new Set<number>();
+  // tabs that were open before the add-on started, the user might already be typing in the address bar
+  private launchTabs = new Set<TabId>();
 
   private background: TemporaryContainers;
   private debug: Debug;
@@ -41,7 +43,10 @@ export class Tabs {
     this.cleanup = this.background.cleanup;
 
     const tabs = (await browser.tabs.query({})) as Tab[];
-    tabs.forEach(tab => this.registerTab(tab));
+    tabs.forEach(tab => {
+      this.registerTab(tab);
+      this.launchTabs.add(tab.id);
+    });
   }
 
   // onUpdated sometimes (often) fires before onCreated
@@ -168,8 +173,8 @@ export class Tabs {
     const deletesHistory = this.pref.deletesHistory.automaticMode === 'automatic';
 
     if (tab.cookieStoreId === `${this.background.containerPrefix}-default`) {
-      if (this.pref.automaticMode.newTab === 'navigation' && !deletesHistory) {
-        this.debug('[maybeReopenInTmpContainer] automatic mode on navigation, setting icon badge', tab);
+      if ((this.pref.automaticMode.newTab === 'navigation' || this.launchTabs.has(tab.id)) && !deletesHistory) {
+        this.debug('[maybeReopenInTmpContainer] automatic mode on navigation or launch tab, setting icon badge', tab);
         this.browseraction.addBadge(tab.id);
         return;
       }
