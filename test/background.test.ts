@@ -1,5 +1,5 @@
 import { sinon, preferencesTestSet, expect, nextTick, loadBackground, Background } from './setup';
-import { Tab } from '~/types';
+import { OnBeforeRequestResult, Tab } from '~/types';
 
 preferencesTestSet.map(preferences => {
   describe(`preferences: ${JSON.stringify(preferences)}`, () => {
@@ -201,6 +201,63 @@ preferencesTestSet.map(preferences => {
           await background.tabs.onCreated(tab);
           browser.tabs.create.should.have.been.calledOnce;
         });
+      });
+    });
+
+    describe('requests in a home tab that gets reopened in a temporary container', () => {
+      if (!preferences.automaticMode.active || preferences.automaticMode.newTab === 'navigation') {
+        return;
+      }
+
+      const url = 'https://example.com';
+      let bg: Background, homeTab: Tab;
+      beforeEach(async () => {
+        bg = await loadBackground({ preferences });
+        homeTab = bg.helper.fakeTab({ id: 1, url: 'about:home' });
+      });
+
+      const request = (): Promise<OnBeforeRequestResult> =>
+        bg.helper.request({ tabId: homeTab.id, tabUrl: homeTab.url, url, createsTabId: 2 });
+
+      it('should only open one tab if the request comes first', async () => {
+        const requestPromise = request();
+        await bg.tmp.tabs.onCreated(homeTab);
+
+        expect(await requestPromise).to.deep.equal({ cancel: true });
+        bg.browser.tabs.create.should.have.been.calledOnce;
+        bg.browser.tabs.create.should.have.been.calledWithMatch({ url });
+        bg.browser.tabs.remove.should.have.been.calledOnceWith(homeTab.id);
+      });
+
+      it('should load the request in the new tab if reopening comes first', async () => {
+        const reopenPromise = bg.tmp.tabs.onCreated(homeTab);
+        expect(await request()).to.deep.equal({ cancel: true });
+        await reopenPromise;
+
+        bg.browser.tabs.create.should.have.been.calledOnce;
+        bg.browser.tabs.update.should.have.been.calledOnceWith(2, { url });
+        bg.browser.tabs.remove.should.have.been.calledOnceWith(homeTab.id);
+      });
+
+      it('should still isolate the request if reopening fails', async () => {
+        sinon.stub(bg.tmp.container, 'reloadTabInTempContainer').onFirstCall().rejects(new Error('failed')).callThrough();
+        const reopenPromise = bg.tmp.tabs.onCreated(homeTab).catch(() => undefined);
+        expect(await request()).to.deep.equal({ cancel: true });
+        await reopenPromise;
+
+        bg.browser.tabs.update.should.not.have.been.called;
+        bg.browser.tabs.create.should.have.been.calledOnce;
+        bg.browser.tabs.create.should.have.been.calledWithMatch({ url });
+      });
+
+      it('should leave the request to Multi-Account Containers if the url is assigned', async () => {
+        bg.tmp.management.addons.get('@testpilot-containers')!.enabled = true;
+        bg.browser.runtime.sendMessage.resolves({ userContextId: '1', neverAsk: false });
+        const reopenPromise = bg.tmp.tabs.onCreated(homeTab);
+        expect(await request()).to.be.undefined;
+        await reopenPromise;
+
+        bg.browser.tabs.update.should.not.have.been.called;
       });
     });
 

@@ -54,6 +54,9 @@ export const CONTAINER_REMOVAL_DEFAULT = {
 
 export const IGNORED_DOMAINS_DEFAULT = ['getpocket.com', 'addons.mozilla.org'];
 
+// blanktab.html is the "Blank Page" homepage
+export const EMPTY_TAB_URLS = ['about:home', 'about:newtab', 'about:blank', 'chrome://browser/content/blanktab.html'];
+
 export const REDIRECTOR_DOMAINS_DEFAULT = ['t.co', 'outgoing.prod.mozaws.net', 'slack-redir.net', 'away.vk.com'];
 
 export const formatBytes = (bytes: number, decimals = 2): string => {
